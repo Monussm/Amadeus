@@ -9,6 +9,8 @@
 body{margin:0;background:#001238;color:#e8eefc;font:14px/1.4 ui-monospace,Consolas,Menlo,"Courier New",monospace;height:100vh;height:100dvh;overflow:auto}
 #screen{white-space:pre;padding:44px 10px 0;min-width:max-content}
 #ac{position:fixed;top:8px;right:10px;background:#c62f3b;color:#fff;border:0;border-radius:4px;padding:6px 12px;font:bold 12px system-ui,sans-serif;cursor:pointer;z-index:1}
+.h{border-bottom:1px dotted #6d8fd6;cursor:help}.h:hover{background:#1d3f86}
+#tip{position:fixed;display:none;max-width:min(340px,90vw);background:#fff;color:#0b1220;border-radius:6px;padding:6px 10px;font:12px/1.4 system-ui,sans-serif;box-shadow:0 4px 14px #0009;z-index:2;pointer-events:none}
 .in{color:#ffe36e;margin-top:8px}.err{color:#ff9a9a}.ok{color:#8dffb0}
 form{display:flex;padding:8px 10px 40vh;position:sticky;left:0}
 #cmd{flex:1;min-width:0;background:none;border:0;outline:0;color:#ffe36e;font:inherit;text-transform:uppercase;caret-color:#fff;padding:0 0 0 4px}
@@ -17,6 +19,7 @@ form{display:flex;padding:8px 10px 40vh;position:sticky;left:0}
 </head>
 <body>
 <button id="ac" type="button">ALL CLEAR</button>
+<div id="tip" role="tooltip"></div>
 <div id="screen" aria-live="polite"></div>
 <form id="f"><span>&gt;</span><input id="cmd" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Command"></form>
 <script>
@@ -31,7 +34,8 @@ const HELP={
 HE AV    AVAILABILITY / FLIGHT INFO     HE PNR    NAMES AND PNR ELEMENTS
 HE SELL  SELL, CANCEL, SEATS            HE SAVE   END, RETRIEVE, SPLIT
 HE FARE  PRICING AND TICKETING          HE QUEUE  QUEUES
-HE CODE  ENCODE / DECODE / TOOLS
+HE CODE  ENCODE / DECODE / TOOLS       HE MEAL   MEALS
+HOVER (OR TAP) UNDERLINED TEXT FOR DETAILS
 TASK     PRACTICE TASKS    MC  CLEAR SCREEN    RESET  ERASE ALL DATA
 BOOKING ORDER: AN > SS > NM > AP > TK > RF > ER > FXP > FP > TTP > RF > ER`,
 AV:`AN25JANDELBOM        AVAILABILITY (SN / TN ALSO WORK)
@@ -72,6 +76,11 @@ FP CASH    FM5    FE NONREF    FV AI    FT ABC123
 TTP   ISSUE MOCK TICKET       TWD   DISPLAY TICKET    TRDC  VOID TICKET`,
 QUEUE:`QE8   PLACE SAVED PNR ON QUEUE 8    QT   QUEUE COUNTS
 QS8   START QUEUE 8      QN   REMOVE AND NEXT    QD   DELAY    QI   EXIT`,
+MEAL:`MEAL-FREE = MILEGA (AI EK QR SQ BA)    MEAL-PAID = KHARIDNA HOGA (6E QP SG IX)
+SR VGML  VEGAN          SR AVML  ASIAN VEG      SR VLML  VEG LACTO-OVO
+SR HNML  HINDU NON VEG  SR MOML  MUSLIM         SR KSML  KOSHER
+SR CHML  CHILD          SR BBML  BABY           SR DBML  DIABETIC
+SR GFML  GLUTEN FREE`,
 CODE:`DAC DXB        DECODE CITY     DAN MUMBAI     ENCODE CITY
 DNA EK         DECODE AIRLINE  DNE320         DECODE AIRCRAFT
 AIRPORTS       LIST ALL        AIRPORTS INDIA    AIRPORTS WORLD
@@ -85,7 +94,29 @@ let S={pnr:blank(),dirty:false,saved:{},av:null,q:null,done:{},hist:[],log:[],of
 const $=id=>document.getElementById(id),clone=o=>JSON.parse(JSON.stringify(o));
 function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 const bottom=()=>{document.body.scrollTop=1e9;document.documentElement.scrollTop=1e9};
-function print(t,c){const d=document.createElement("div");if(c)d.className=c;d.textContent=t;$("screen").appendChild(d)}
+const CLS={J:"BUSINESS",C:"BUSINESS (DISCOUNTED)",Y:"ECONOMY FULL FARE",B:"ECONOMY FLEXIBLE",M:"ECONOMY STANDARD",K:"ECONOMY DISCOUNTED",Q:"ECONOMY PROMO"};
+const EQ={"320":"AIRBUS A320","321":"AIRBUS A321","738":"BOEING 737-800","77W":"BOEING 777-300ER"};
+/* returns [start,length,tip] for every part of a line that has details */
+function tips(line){const out=[],add=(i,n,t)=>{if(t&&!out.some(x=>i<x[0]+x[1]&&x[0]<i+n))out.push([i,n,t])},each=(re,f)=>{for(const m of line.matchAll(re))f(m)};
+ const apt=(i,c)=>{if(CITY[c])add(i,3,place(c))};
+ each(/\b(AI|EK|QR|SQ|BA|6E|QP|SG|IX) ?(\d{3})\b/g,m=>add(m.index,m[0].length,`FLIGHT ${m[2]} - ${AIR[m[1]]}`));
+ each(/\/([A-Z]{3}) ([A-Z]{3})\b/g,m=>{apt(m.index+1,m[1]);apt(m.index+5,m[2])});
+ each(/\b([A-Z]{3})([A-Z]{3})\b/g,m=>{if(CITY[m[1]]&&CITY[m[2]]){apt(m.index,m[1]);apt(m.index+3,m[2])}});
+ each(/(?:FROM|TO  ) ([A-Z]{3})\b|(?:DEP|ARR) \d{4}  ([A-Z]{3})\b/g,m=>{const c=m[1]||m[2];apt(m.index+m[0].length-3,c)});
+ if(/\/[A-Z]{3} [A-Z]{3}|^CLASSES/.test(line))each(/\b([JCYBMKQ])(\d)\b/g,m=>add(m.index,2,`CLASS ${m[1]} - ${CLS[m[1]]} : ${m[2]==="0"?"NO SEATS":m[2]+(m[2]==="9"?" OR MORE":"")+" SEAT(S)"}`));
+ each(/\bE0\/(320|321|738|77W)\b/g,m=>add(m.index,m[0].length,`E-TICKET, NON STOP, ${EQ[m[1]]}`));
+ each(/\b(\d{4}) {4}(\d{4})(\+1)?/g,m=>{add(m.index,4,"DEPARTURE "+m[1].slice(0,2)+":"+m[1].slice(2));add(m.index+8,4+(m[3]||"").length,"ARRIVAL "+m[2].slice(0,2)+":"+m[2].slice(2)+(m[3]?" NEXT DAY":""))});
+ each(/\bHK(\d)\b/g,m=>add(m.index,m[0].length,`CONFIRMED - ${m[1]} SEAT(S)`));
+ each(/\bTK TL(\d\d[A-Z]{3})/g,m=>add(m.index,m[0].length,"TICKET MUST BE ISSUED BY "+m[1]));
+ each(/\bTK OK\b/g,m=>add(m.index,5,"TICKETING CONFIRMED / DONE"));
+ for(const [re,t] of [[/--- RLR ---/g,"PNR HAS A RECORD LOCATOR"],[/\bRP\//g,"RESPONSIBLE OFFICE / QUEUE OFFICE"],[/\bSSR\b/g,"SPECIAL SERVICE REQUEST TO AIRLINE"],[/\bOSI\b/g,"OTHER SERVICE INFORMATION"],[/\bFA PAX\b/g,"TICKET NUMBER (PRACTICE)"],[/\bFP\b/g,"FORM OF PAYMENT"],[/\bFM\b/g,"COMMISSION"],[/\bFE\b/g,"ENDORSEMENT"],[/\bFV\b/g,"VALIDATING AIRLINE"],[/\bFT\b/g,"TOUR CODE"],[/\bAP[EMBHN]?\b/g,"CONTACT ELEMENT"],[/\bTST\w*/g,"STORED FARE (TRANSITIONAL STORED TICKET)"],[/\(CHD\)/g,"CHILD PASSENGER"],[/\(INF\/[A-Z ]+\)/g,"INFANT TRAVELLING WITH THIS ADULT"]])each(re,m=>add(m.index,m[0].length,t));
+ const z=line.match(/ ([A-Z0-9]{6})$/);if(z&&/Z   /.test(line))add(line.length-6,6,"PNR RECORD LOCATOR - RETRIEVE WITH RT"+z[1]);
+ each(/MEAL(?:-|: )(FREE|PAID|YES|NOT)[A-Z -]*/g,m=>add(m.index,m[0].length,m[1]==="FREE"||m[1]==="YES"?"MEAL MILEGA - TICKET MEIN SHAMIL (PRACTICE RULE)":"MEAL FREE NAHI - PAISE DEKAR MILEGA (PRACTICE RULE)"));
+ each(/\b(VGML|AVML|VLML|HNML|MOML|KSML|CHML|BBML|DBML|GFML)\b/g,m=>add(m.index,4,MEALS[m[1]]+" MEAL"));
+ return out.sort((a,b)=>a[0]-b[0])}
+function print(t,c){const d=document.createElement("div");if(c)d.className=c;
+ if(c==="in")d.textContent=t;else t.split("\n").forEach((line,n)=>{if(n)d.append("\n");let at=0;for(const [i,len,tip] of tips(line)){d.append(line.slice(at,i));const e=document.createElement("span");e.className="h";e.textContent=line.slice(i,i+len);e.setAttribute("data-tip",tip);d.append(e);at=i+len}d.append(line.slice(at))});
+ $("screen").appendChild(d)}
 function out(t,c){S.log.push([t,c||""]);S.log=S.log.slice(-150);print(t,c)}
 const bad=m=>out(m,"err");
 function hash(s){let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
@@ -104,6 +135,10 @@ function flights(dt,from,to,al){
 const STATE={"DEL":"DELHI","DXN":"UTTAR PRADESH","HDO":"UTTAR PRADESH","LKO":"UTTAR PRADESH","VNS":"UTTAR PRADESH","AYJ":"UTTAR PRADESH","IXD":"UTTAR PRADESH","GOP":"UTTAR PRADESH","KNU":"UTTAR PRADESH","AGR":"UTTAR PRADESH","BEK":"UTTAR PRADESH","BOM":"MAHARASHTRA","NMI":"MAHARASHTRA","PNQ":"MAHARASHTRA","NAG":"MAHARASHTRA","IXU":"MAHARASHTRA","SAG":"MAHARASHTRA","ISK":"MAHARASHTRA","KLH":"MAHARASHTRA","SSE":"MAHARASHTRA","NDC":"MAHARASHTRA","JLG":"MAHARASHTRA","BLR":"KARNATAKA","IXE":"KARNATAKA","MYQ":"KARNATAKA","HBX":"KARNATAKA","IXG":"KARNATAKA","GBI":"KARNATAKA","RQY":"KARNATAKA","VDY":"KARNATAKA","IXX":"KARNATAKA","MAA":"TAMIL NADU","CJB":"TAMIL NADU","IXM":"TAMIL NADU","TRZ":"TAMIL NADU","TCR":"TAMIL NADU","SXV":"TAMIL NADU","CCU":"WEST BENGAL","IXB":"WEST BENGAL","RDP":"WEST BENGAL","COH":"WEST BENGAL","HYD":"TELANGANA","AMD":"GUJARAT","STV":"GUJARAT","BDQ":"GUJARAT","HSR":"GUJARAT","BHJ":"GUJARAT","IXY":"GUJARAT","JGA":"GUJARAT","PBD":"GUJARAT","BHU":"GUJARAT","IXK":"GUJARAT","COK":"KERALA","TRV":"KERALA","CCJ":"KERALA","CNN":"KERALA","GOI":"GOA","GOX":"GOA","JAI":"RAJASTHAN","UDR":"RAJASTHAN","JDH":"RAJASTHAN","JSA":"RAJASTHAN","BKB":"RAJASTHAN","KQH":"RAJASTHAN","PAT":"BIHAR","GAY":"BIHAR","DBR":"BIHAR","IXR":"JHARKHAND","DGH":"JHARKHAND","IXW":"JHARKHAND","BBI":"ODISHA","JRG":"ODISHA","RPR":"CHHATTISGARH","PAB":"CHHATTISGARH","JGB":"CHHATTISGARH","IDR":"MADHYA PRADESH","BHO":"MADHYA PRADESH","JLR":"MADHYA PRADESH","GWL":"MADHYA PRADESH","HJR":"MADHYA PRADESH","REW":"MADHYA PRADESH","DIU":"DADRA NAGAR HAVELI AND DAMAN DIU","NMB":"DADRA NAGAR HAVELI AND DAMAN DIU","IXC":"CHANDIGARH","ATQ":"PUNJAB","LUH":"PUNJAB","BUP":"PUNJAB","AIP":"PUNJAB","IXP":"PUNJAB","HSS":"HARYANA","SXR":"JAMMU AND KASHMIR","IXJ":"JAMMU AND KASHMIR","IXL":"LADAKH","DHM":"HIMACHAL PRADESH","KUU":"HIMACHAL PRADESH","SLV":"HIMACHAL PRADESH","DED":"UTTARAKHAND","PGH":"UTTARAKHAND","NNS":"UTTARAKHAND","GAU":"ASSAM","DIB":"ASSAM","JRH":"ASSAM","IXS":"ASSAM","TEZ":"ASSAM","IXI":"ASSAM","HGI":"ARUNACHAL PRADESH","IXT":"ARUNACHAL PRADESH","TEI":"ARUNACHAL PRADESH","ZER":"ARUNACHAL PRADESH","IMF":"MANIPUR","DMU":"NAGALAND","AJL":"MIZORAM","IXA":"TRIPURA","SHL":"MEGHALAYA","PYG":"SIKKIM","AGX":"LAKSHADWEEP","IXZ":"ANDAMAN AND NICOBAR","PNY":"PUDUCHERRY","VTZ":"ANDHRA PRADESH","VGA":"ANDHRA PRADESH","TIR":"ANDHRA PRADESH","RJA":"ANDHRA PRADESH","CDP":"ANDHRA PRADESH","KJB":"ANDHRA PRADESH","DXB":"UAE","DWC":"UAE","AUH":"UAE","SHJ":"UAE","DOH":"QATAR","MCT":"OMAN","KWI":"KUWAIT","BAH":"BAHRAIN","RUH":"SAUDI ARABIA","JED":"SAUDI ARABIA","DMM":"SAUDI ARABIA","AMM":"JORDAN","BEY":"LEBANON","TLV":"ISRAEL","IKA":"IRAN","KTM":"NEPAL","DAC":"BANGLADESH","CMB":"SRI LANKA","MLE":"MALDIVES","PBH":"BHUTAN","KHI":"PAKISTAN","LHE":"PAKISTAN","ISB":"PAKISTAN","KBL":"AFGHANISTAN","TAS":"UZBEKISTAN","ALA":"KAZAKHSTAN","GYD":"AZERBAIJAN","TBS":"GEORGIA","EVN":"ARMENIA","SIN":"SINGAPORE","BKK":"THAILAND","DMK":"THAILAND","HKT":"THAILAND","KUL":"MALAYSIA","PEN":"MALAYSIA","CGK":"INDONESIA","DPS":"INDONESIA","MNL":"PHILIPPINES","SGN":"VIETNAM","HAN":"VIETNAM","DAD":"VIETNAM","PNH":"CAMBODIA","RGN":"MYANMAR","HKG":"CHINA","MFM":"CHINA","PEK":"CHINA","PKX":"CHINA","PVG":"CHINA","CAN":"CHINA","SZX":"CHINA","CTU":"CHINA","TPE":"TAIWAN","ICN":"SOUTH KOREA","GMP":"SOUTH KOREA","NRT":"JAPAN","HND":"JAPAN","KIX":"JAPAN","LHR":"UNITED KINGDOM","LGW":"UNITED KINGDOM","STN":"UNITED KINGDOM","MAN":"UNITED KINGDOM","BHX":"UNITED KINGDOM","EDI":"UNITED KINGDOM","DUB":"IRELAND","CDG":"FRANCE","ORY":"FRANCE","NCE":"FRANCE","FRA":"GERMANY","MUC":"GERMANY","BER":"GERMANY","DUS":"GERMANY","HAM":"GERMANY","AMS":"NETHERLANDS","BRU":"BELGIUM","ZRH":"SWITZERLAND","GVA":"SWITZERLAND","VIE":"AUSTRIA","PRG":"CZECHIA","WAW":"POLAND","BUD":"HUNGARY","CPH":"DENMARK","ARN":"SWEDEN","OSL":"NORWAY","HEL":"FINLAND","KEF":"ICELAND","FCO":"ITALY","MXP":"ITALY","VCE":"ITALY","MAD":"SPAIN","BCN":"SPAIN","LIS":"PORTUGAL","ATH":"GREECE","IST":"TURKEY","SAW":"TURKEY","SVO":"RUSSIA","DME":"RUSSIA","CAI":"EGYPT","ADD":"ETHIOPIA","NBO":"KENYA","DAR":"TANZANIA","JNB":"SOUTH AFRICA","CPT":"SOUTH AFRICA","LOS":"NIGERIA","ACC":"GHANA","CMN":"MOROCCO","MRU":"MAURITIUS","SEZ":"SEYCHELLES","JFK":"NEW YORK USA","LGA":"NEW YORK USA","EWR":"NEW JERSEY USA","BOS":"MASSACHUSETTS USA","IAD":"VIRGINIA USA","ORD":"ILLINOIS USA","ATL":"GEORGIA USA","MIA":"FLORIDA USA","MCO":"FLORIDA USA","DFW":"TEXAS USA","IAH":"TEXAS USA","DEN":"COLORADO USA","LAS":"NEVADA USA","LAX":"CALIFORNIA USA","SFO":"CALIFORNIA USA","SEA":"WASHINGTON USA","YYZ":"ONTARIO CANADA","YVR":"BRITISH COLUMBIA CANADA","YUL":"QUEBEC CANADA","MEX":"MEXICO","CUN":"MEXICO","PTY":"PANAMA","BOG":"COLOMBIA","LIM":"PERU","SCL":"CHILE","GRU":"BRAZIL","GIG":"BRAZIL","EZE":"ARGENTINA","SYD":"NEW SOUTH WALES AUSTRALIA","WSI":"NEW SOUTH WALES AUSTRALIA","MEL":"VICTORIA AUSTRALIA","BNE":"QUEENSLAND AUSTRALIA","PER":"WESTERN AUSTRALIA","ADL":"SOUTH AUSTRALIA","AKL":"NEW ZEALAND","CHC":"NEW ZEALAND","NAN":"FIJI"};
 const place=c=>`${c} ${CITY[c]} - ${APT[c]}, ${STATE[c]}`;
 const route=(a,b)=>`FROM ${place(a)}\n     TO   ${place(b)}`;
+const PAIDMEAL=["6E","QP","SG","IX"];
+const meal=al=>PAIDMEAL.includes(al)?"PAID":"FREE";
+const mealText=al=>meal(al)==="FREE"?"YES - INCLUDED IN FARE":"NOT INCLUDED - BUY ONBOARD OR PRE-BOOK";
+const MEALS={VGML:"VEGAN",AVML:"ASIAN VEGETARIAN (INDIAN)",VLML:"VEGETARIAN LACTO-OVO",HNML:"HINDU NON VEGETARIAN",MOML:"MUSLIM",KSML:"KOSHER",CHML:"CHILD",BBML:"BABY",DBML:"DIABETIC",GFML:"GLUTEN FREE"};
 function avail(){const {d,a,b,al,seats,cab,sort}=S.q,dt=parseDate(d.slice(0,2),d.slice(2));if(!dt)return bad("INVALID DATE");
  let l=flights(dt,a,b,al);if(seats)l=l.filter(f=>Object.values(f.cls).some(n=>n>=seats));
  if(cab){const k={C:"JC",M:"YBMKQ",Y:"YBMKQ",F:"J",W:"YB"}[cab];l.forEach(f=>f.cls=Object.fromEntries(Object.entries(f.cls).filter(([x])=>k.includes(x))))}
@@ -112,7 +147,7 @@ function avail(){const {d,a,b,al,seats,cab,sort}=S.q,dt=parseDate(d.slice(0,2),d
 function listAv(){const {d,a,b}=S.q,dt=parseDate(d.slice(0,2),d.slice(2));const days=Math.round((dt-new Date().setHours(0,0,0,0))/864e5),from=(S.page||0)*7,part=S.av.slice(from,from+7);
  let o=`** SKYDESK AVAILABILITY - AN ** ${b} ${CITY[b].padEnd(18)} ${String(days).padStart(4)} ${DAY[dt.getDay()]} ${d} 0000\n     ${route(a,b)}\n`;
  part.forEach((f,i)=>{const c=Object.entries(f.cls).map(x=>x[0]+x[1]);
-  o+=`${String(from+i+1).padStart(2)}   ${f.al} ${f.no}  ${c.join(" ")}  /${a} ${b}  ${f.dep}    ${f.arr}${f.next?"+1":"  "}  E0/${f.eq}  ${Math.floor(f.dur/60)}:${p2(f.dur%60)}\n`});
+  o+=`${String(from+i+1).padStart(2)}   ${f.al} ${f.no}  ${c.join(" ")}  /${a} ${b}  ${f.dep}    ${f.arr}${f.next?"+1":"  "}  E0/${f.eq}  ${Math.floor(f.dur/60)}:${p2(f.dur%60)}  MEAL-${meal(f.al)}\n`});
  if(!part.length)o+="NO FLIGHTS FOUND\n";if(from+7<S.av.length)o+="MD FOR MORE";out(o.trimEnd())}
 function fareOf(p){let base=0;for(const s of p.segs){const m={J:4,C:3.5,Y:1.6,B:1.35,M:1.15,K:1,Q:.85}[s.cl];base+=Math.round((intl(s.from,s.to)?14000:3800)*m+hash(s.from+s.to)%1500)}
  const tax=Math.round(base*.12)+450*p.segs.length,pax=p.names.map(n=>{const k=/\(CHD/.test(n)?.75:1;let t=Math.round(base*k)+tax;if(/\(INF/.test(n))t+=Math.round(base*.1);return{n,t}});
@@ -124,7 +159,7 @@ function show(p,only){
  const n=new Date();let o=p.loc?"--- RLR ---\n":"";
  o+=`RP/${OFF}/${p.loc?OFF+"            AA/SU  "+p2(n.getUTCDate())+MON[n.getUTCMonth()]+String(n.getUTCFullYear()).slice(2)+"/"+p2(n.getUTCHours())+p2(n.getUTCMinutes())+"Z   "+p.loc:""}\n`;
  all.forEach(([k,i],j)=>{if(only&&!only.includes(k))return;const x=i===undefined?p[k]:p[k][i];let t;
-  if(k==="segs")t=`${x.al} ${x.no} ${x.cl} ${fd(x.date)} ${dow(x.date)} ${x.from}${x.to} HK${x.qty}  ${x.dep} ${x.arr}${x.next?"+1":""}  ${x.eq||""}  E${x.seats?"  ST "+x.seats.join(" "):""}\n       FROM ${place(x.from)}\n       TO   ${place(x.to)}`;
+  if(k==="segs")t=`${x.al} ${x.no} ${x.cl} ${fd(x.date)} ${dow(x.date)} ${x.from}${x.to} HK${x.qty}  ${x.dep} ${x.arr}${x.next?"+1":""}  ${x.eq||""}  E${x.seats?"  ST "+x.seats.join(" "):""}\n       FROM ${place(x.from)}\n       TO   ${place(x.to)}\n       MEAL: ${mealText(x.al)}`;
   else if(k==="ap")t="AP "+x;else if(k==="tk")t=x+"/"+OFF;else if(k==="rm")t="RM "+x;else if(k==="tickets")t="FA PAX "+x+"/PRACTICE ONLY";
   else if(["fe","fm","fp","ft","fv"].includes(k))t=k.toUpperCase()+" "+x;else t=x;
   o+=String(j+1).padStart(3)+(k==="names"?".":"  ")+t+"\n"});out(o.trimEnd())}
@@ -196,7 +231,7 @@ function run(c){
  if(c==="FN"||c==="FD"){if(!S.q)return needAv();out("ALL FLIGHTS IN THIS TRAINER ARE NON STOP");return listAv()}
  if(/^M[DUTBO]$/.test(c)){if(!S.av||!S.q)return needAv();const last=Math.max(0,Math.ceil(S.av.length/7)-1),g=S.page||0;
   S.page=c==="MD"?Math.min(last,g+1):c==="MU"?Math.max(0,g-1):c==="MB"?last:0;return listAv()}
- if(m=c.match(/^DO ?(\d{1,2}|[A-Z0-9]{2}\d{3})$/)){const f=S.av&&(/^\d{1,2}$/.test(m[1])?S.av[m[1]-1]:S.av.find(x=>x.al+x.no===m[1]));if(!f)return bad("FLIGHT NOT IN DISPLAY - USE AN FIRST");return out(`${f.al} ${f.no}  ${AIR[f.al]||""}  ${fd(f.date)}\nDEP ${f.dep}  ${place(f.from)}\nARR ${f.arr}${f.next?"+1":""}  ${place(f.to)}\nEQUIPMENT ${f.eq}  NON STOP  DURATION ${Math.floor(f.dur/60)}:${p2(f.dur%60)}\nCLASSES ${Object.entries(f.cls).map(x=>x[0]+x[1]).join(" ")}\nMEAL ${f.dur>150||intl(f.from,f.to)?"M":"S"}   BAGGAGE ${intl(f.from,f.to)?"30KG":"15KG"} CHECKED + 7KG CABIN (PRACTICE)`)}
+ if(m=c.match(/^DO ?(\d{1,2}|[A-Z0-9]{2}\d{3})$/)){const f=S.av&&(/^\d{1,2}$/.test(m[1])?S.av[m[1]-1]:S.av.find(x=>x.al+x.no===m[1]));if(!f)return bad("FLIGHT NOT IN DISPLAY - USE AN FIRST");return out(`${f.al} ${f.no}  ${AIR[f.al]||""}  ${fd(f.date)}\nDEP ${f.dep}  ${place(f.from)}\nARR ${f.arr}${f.next?"+1":""}  ${place(f.to)}\nEQUIPMENT ${f.eq}  NON STOP  DURATION ${Math.floor(f.dur/60)}:${p2(f.dur%60)}\nCLASSES ${Object.entries(f.cls).map(x=>x[0]+x[1]).join(" ")}\nMEAL: ${mealText(f.al)} (PRACTICE)\nBAGGAGE ${intl(f.from,f.to)?"30KG":"15KG"} CHECKED + 7KG CABIN (PRACTICE)`)}
  if(m=c.match(/^FQD ?([A-Z]{3})([A-Z]{3})$/)){const [,a,b]=m;if(!CITY[a]||!CITY[b]||a===b)return bad("CHECK CITY CODE");return out(`FQD${a}${b}  PRACTICE FARES  INR  ONE WAY (BEFORE TAX)\nFROM ${place(a)}\nTO   ${place(b)}\n`+Object.entries({J:4,C:3.5,Y:1.6,B:1.35,M:1.15,K:1,Q:.85}).map(([k,v],i)=>`${String(i+1).padStart(2)}  ${k}OW   ${k}  ${Math.round((intl(a,b)?14000:3800)*v+hash(a+b)%1500)}`).join("\n"))}
  if(m=c.match(/^SS ?(\d)([A-Z])(\d{1,2})$/)){const q=+m[1],cl=m[2],f=S.av&&S.av[m[3]-1];
   if(!S.av)return bad("NO AVAILABILITY DISPLAYED - USE AN");if(!f||!q)return bad("INVALID LINE OR SEAT COUNT");if(p.tickets.length)return bad("PNR ALREADY TICKETED");
@@ -210,7 +245,8 @@ function run(c){
  if(c==="TKOK"){p.tk="TK OK";S.done.tk=1;return touch("TK OK")}
  if(m=c.match(/^TK ?TL ?(\d{1,2})([A-Z]{3})(\/\d{4})?$/)){if(!parseDate(m[1],m[2]))return bad("INVALID DATE");p.tk="TK TL"+p2(m[1])+m[2]+(m[3]||"");S.done.tk=1;return touch(p.tk)}
  if(m=c.match(/^RF ?(.+)$/)){p.rf=m[1];S.dirty=true;return out("RF "+m[1])}
- if(m=c.match(/^(SR|OS) ?(.{2,})$/)){p.sr.push((m[1]==="SR"?"SSR ":"OSI ")+m[2]);return touch(m[1]+" "+m[2])}
+ if(m=c.match(/^(SR|OS) ?(.{2,})$/)){p.sr.push((m[1]==="SR"?"SSR ":"OSI ")+m[2]);touch(m[1]+" "+m[2]);const k=m[2].slice(0,4);
+  if(m[1]==="SR"&&MEALS[k])out(MEALS[k]+" MEAL REQUESTED\n"+(p.segs.length?p.segs.map(x=>x.al+x.no+"  "+(meal(x.al)==="FREE"?"MEAL INCLUDED":"MEAL CHARGEABLE")).join("\n"):"ADD A FLIGHT TO CHECK MEAL"),"ok");return}
  if(m=c.match(/^RM ?(.+)$/)){p.rm.push(m[1]);return touch("RM")}
  if(m=c.match(/^FP ?(.+)$/)){p.fp=m[1];return touch("FP "+m[1])}
  if(m=c.match(/^FM ?(\d+)$/)){p.fm=m[1];return touch("FM "+m[1])}
@@ -253,6 +289,12 @@ function run(c){
  bad("CHECK FORMAT")}
 function taken(s,x){return !(s.seats||[]).includes(x)&&hash(s.al+s.no+s.date+x)%4===0}
 let hi=0;
+function tip(e){const h=e.target.closest&&e.target.closest(".h"),b=$("tip");if(!h){b.style.display="none";return}
+ b.textContent=h.getAttribute("data-tip");b.style.display="block";const q=h.getBoundingClientRect(),w=b.offsetWidth,n=b.offsetHeight;
+ b.style.left=Math.max(6,Math.min(q.left,innerWidth-w-6))+"px";b.style.top=(q.bottom+n+8>innerHeight?q.top-n-6:q.bottom+6)+"px"}
+$("screen").addEventListener("mouseover",tip);$("screen").addEventListener("mouseleave",()=>$("tip").style.display="none");
+$("screen").addEventListener("click",e=>{tip(e);if(e.target.closest(".h"))e.stopPropagation()});
+document.addEventListener("scroll",()=>$("tip").style.display="none",true);
 $("ac").onclick=e=>{e.stopPropagation();S.log=[];S.pnr=blank();S.dirty=false;S.av=null;S.q=null;S.sm=0;S.off=false;$("screen").textContent="";$("cmd").value="";welcome();store();$("cmd").focus({preventScroll:true})};
 $("f").addEventListener("submit",e=>{e.preventDefault();const c=$("cmd").value.trim().toUpperCase().replace(/\s+/g," ");if(!c)return;$("cmd").value="";S.hist.push(c);S.hist=S.hist.slice(-50);hi=S.hist.length;out("> "+c,"in");run(c);store();bottom()});
 $("cmd").addEventListener("keydown",e=>{if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;e.preventDefault();hi=Math.max(0,Math.min(S.hist.length,hi+(e.key==="ArrowUp"?-1:1)));$("cmd").value=S.hist[hi]||""});
